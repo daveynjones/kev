@@ -10,7 +10,9 @@ the same brain instead of loading its own copy:
 The image is the kev-research research image (single source of truth: imported from
 modal_app.py, which this file also mounts so the import works inside the container) with one
 serving overlay: triton pinned to the exact version the training image pairs with fla 0.5.2
-(a fresh builder context can resolve 3.8.x, whose autotuner signature fla rejects).
+(a fresh builder context can resolve 3.8.x, whose autotuner signature fla rejects). The pin is
+installed before the research image's local files are added, because Modal's image builder
+allows no build step after them (the old order failed to deploy on 2026-11-27).
 
 Checkpoints come from the shared kev-runs volume (148 MB LoRA adapters; push updates with
 `MODAL_IMAGE_BUILDER_VERSION=2025.06 uv run modal volume put kev-runs runs/<name> /<name>`);
@@ -31,7 +33,14 @@ from dataclasses import replace
 
 import modal
 
-from modal_app import HF_MOUNT, RUNS_MOUNT, hf_cache, image as research_image, runs_volume
+from modal_app import (
+    HF_MOUNT,
+    RUNS_MOUNT,
+    core_image,
+    hf_cache,
+    runs_volume,
+    with_local_sources,
+)
 
 _ROOT = os.path.dirname(os.path.abspath(__file__))
 GPU = os.environ.get("KEV_GPU_SERVE", "T4")
@@ -39,10 +48,9 @@ GPU_UNIFIED = os.environ.get("KEV_GPU_SERVE_UNIFIED", GPU)
 
 # Serving overlay on the research image: pin triton to the exact pairing modal_app.py trains
 # with, and mount modal_app.py so the import above resolves inside the container too.
-image = (
-    research_image.uv_pip_install("triton==3.7.1")
-    .add_local_file(os.path.join(_ROOT, "modal_app.py"), "/root/modal_app.py")
-)
+image = with_local_sources(
+    core_image.uv_pip_install("triton==3.7.1")
+).add_local_file(os.path.join(_ROOT, "modal_app.py"), "/root/modal_app.py")
 
 hf_cache = hf_cache
 runs_volume = runs_volume

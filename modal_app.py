@@ -52,7 +52,7 @@ def worker_environment(app_name, gpu, secret_name=None):
 
 app = modal.App(APP_NAME)
 CAUSAL_CONV1D = "https://github.com/Dao-AILab/causal-conv1d/releases/download/v1.7.0/causal_conv1d-1.7.0%2Bcu12torch2.8cxx11abiTRUE-cp313-cp313-linux_x86_64.whl"
-image = (
+core_image = (
     modal.Image.debian_slim(python_version="3.13")
     .apt_install("git")
     .uv_sync(uv_project_dir=str(ROOT), groups=[], extras=["serve"])   # exact locked deps (serve: kev.serve for serving_bench); Linux torch wheels are the CUDA build
@@ -65,14 +65,24 @@ image = (
     .uv_pip_install(CAUSAL_CONV1D, extra_options="--no-deps")
     .uv_pip_install("pytest")   # gpu_tests
     .env(worker_environment(APP_NAME, GPU, os.environ.get("KEV_HF_SECRET")))
-    .add_local_python_source("kev")
-    .add_local_file(ROOT / "uv.lock", "/root/uv.lock")
-    .add_local_file(ROOT / "pyproject.toml", "/root/pyproject.toml")
-    .add_local_dir(ROOT / "evals", "/root/evals")
-    .add_local_dir(ROOT / "scripts", "/root/scripts")
-    .add_local_dir(ROOT / "tests", "/root/tests")
-    .add_local_file(ROOT / "experiments/sft-v1-lengths.json", "/root/experiments/sft-v1-lengths.json")   # scripts/sft_probe.py
 )
+
+
+def with_local_sources(img):
+    """The research image's local files, added last: Modal's image builder allows no build step after them."""
+    return (
+        img
+        .add_local_python_source("kev")
+        .add_local_file(ROOT / "uv.lock", "/root/uv.lock")
+        .add_local_file(ROOT / "pyproject.toml", "/root/pyproject.toml")
+        .add_local_dir(ROOT / "evals", "/root/evals")
+        .add_local_dir(ROOT / "scripts", "/root/scripts")
+        .add_local_dir(ROOT / "tests", "/root/tests")
+        .add_local_file(ROOT / "experiments/sft-v1-lengths.json", "/root/experiments/sft-v1-lengths.json")   # scripts/sft_probe.py
+    )
+
+
+image = with_local_sources(core_image)
 hf_cache = modal.Volume.from_name("kev-hf-cache", create_if_missing=True)
 runs_volume = modal.Volume.from_name("kev-runs", create_if_missing=True)
 # full-weight attempt leases (TrialLease), apart from the runs volume: a heartbeat commits every minute, and a commit of the

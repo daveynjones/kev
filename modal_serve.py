@@ -22,7 +22,9 @@ Auth: bearer key required (kev.serve KEV_API_KEY). Create once:
 
 Cost: T4 scale-to-zero bills only while a request is in flight plus `scaledown_window` after
 the last one; cold starts reload the base from the HF cache volume (on billing, minutes).
-KEV_GPU_SERVE overrides the GPU ("T4" default; "A10"/"L4" for lower latency).
+KEV_GPU_SERVE overrides the GPU of both endpoints ("T4" default; "A10"/"L4" for lower latency),
+and KEV_GPU_SERVE_UNIFIED that of serve-unified alone (an L40S since 2026-11-27: on a T4's 14.6 GiB,
+20-keyword curation requests ran out of memory and every CUDA graph capture failed).
 """
 import os
 from dataclasses import replace
@@ -33,6 +35,7 @@ from modal_app import HF_MOUNT, RUNS_MOUNT, hf_cache, image as research_image, r
 
 _ROOT = os.path.dirname(os.path.abspath(__file__))
 GPU = os.environ.get("KEV_GPU_SERVE", "T4")
+GPU_UNIFIED = os.environ.get("KEV_GPU_SERVE_UNIFIED", GPU)
 
 # Serving overlay on the research image: pin triton to the exact pairing modal_app.py trains
 # with, and mount modal_app.py so the import above resolves inside the container too.
@@ -51,6 +54,7 @@ DEF = dict(image=image, gpu=GPU, cpu=4, memory=(16384, 49152),
            volumes={RUNS_MOUNT: runs_volume, HF_MOUNT: hf_cache},
            secrets=[modal.Secret.from_name("kev-serve-api")],
            scaledown_window=1200, timeout=1800)
+DEF_UNIFIED = {**DEF, "gpu": GPU_UNIFIED}
 
 CHECKPOINTS = {
     "serve-factory": "factory-cloud-v8",   # Software Factory organizer engine (com.factory.kev-serve today)
@@ -95,7 +99,7 @@ def serve_factory():
     return _asgi(CHECKPOINTS["serve-factory"])
 
 
-@app.function(**DEF)
+@app.function(**DEF_UNIFIED)
 @modal.asgi_app()
 def serve_unified():
     return _asgi(CHECKPOINTS["serve-unified"])

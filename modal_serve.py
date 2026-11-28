@@ -22,11 +22,12 @@ shape's kernel compile is paid once ever, not per container.
 Auth: bearer key required (kev.serve KEV_API_KEY). Create once:
 `uv run modal secret create kev-serve-api KEV_API_KEY=<key>`.
 
-Cost: T4 scale-to-zero bills only while a request is in flight plus `scaledown_window` after
+Cost: scale-to-zero bills only while a request is in flight plus `scaledown_window` after
 the last one; cold starts reload the base from the HF cache volume (on billing, minutes).
-KEV_GPU_SERVE overrides the GPU of both endpoints ("T4" default; "A10"/"L4" for lower latency),
-and KEV_GPU_SERVE_UNIFIED that of serve-unified alone (an L40S since 2026-11-27: on a T4's 14.6 GiB,
-20-keyword curation requests ran out of memory and every CUDA graph capture failed).
+Each endpoint's GPU has its own default: "T4" for serve-factory (KEV_GPU_SERVE overrides it;
+"A10"/"L4" for lower latency), and "L40S" for serve-unified (KEV_GPU_SERVE_UNIFIED overrides it).
+serve-unified moved to the L40S on 2026-11-27: on a T4's 14.6 GiB, 20-keyword curation requests
+ran out of memory and every CUDA graph capture failed.
 """
 import os
 from dataclasses import replace
@@ -44,7 +45,7 @@ from modal_app import (
 
 _ROOT = os.path.dirname(os.path.abspath(__file__))
 GPU = os.environ.get("KEV_GPU_SERVE", "T4")
-GPU_UNIFIED = os.environ.get("KEV_GPU_SERVE_UNIFIED", GPU)
+GPU_UNIFIED = os.environ.get("KEV_GPU_SERVE_UNIFIED", "L40S")
 
 # Serving overlay on the research image: pin triton to the exact pairing modal_app.py trains
 # with, and mount modal_app.py so the import above resolves inside the container too.
@@ -57,7 +58,7 @@ runs_volume = runs_volume
 
 app = modal.App("kev-serve")
 
-# Common function options: T4 scale-to-zero; 5 min warm tail after the last request.
+# Common function options: scale-to-zero; 20 min warm tail after the last request.
 DEF = dict(image=image, gpu=GPU, cpu=4, memory=(16384, 49152),
            volumes={RUNS_MOUNT: runs_volume, HF_MOUNT: hf_cache},
            secrets=[modal.Secret.from_name("kev-serve-api")],
